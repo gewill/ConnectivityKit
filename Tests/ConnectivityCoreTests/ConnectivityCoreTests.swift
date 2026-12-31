@@ -154,3 +154,82 @@ extension ConnectivityCoreTests {
     #expect(received == true)
   }
 }
+
+extension ConnectivityCoreTests {
+  @Test @MainActor func reconnectEdges() async {
+    let queue = ReadRecovery<String>()
+    var calls = 0
+    let id = UUID()
+    for _ in 0..<2 {
+      queue.enqueue("feed", ticket: id, eligible: { true }) {
+        calls += 1
+        return calls == 2
+      }
+    }
+    #expect(calls == 0)
+    queue.setAvailable(true)
+    queue.setAvailable(true)
+    await Task.yield()
+    #expect(calls == 1)
+    for _ in 0..<2 {
+      queue.setAvailable(false)
+      queue.setAvailable(true)
+      await Task.yield()
+    }
+    #expect(calls == 2)
+  }
+
+  @Test @MainActor func staleReadsCannotPublish() async {
+    let queue = ReadRecovery<Int>()
+    var writes = [Int]()
+    queue.setAvailable(true)
+    queue.enqueue(1, ticket: UUID(), eligible: { true }) {
+      try? await Task.sleep(for: .seconds(2))
+      if !Task.isCancelled { writes.append(1) }
+      return true
+    }
+    await Task.yield()
+    queue.enqueue(1, ticket: UUID(), eligible: { true }) { writes.append(2); return true }
+    queue.enqueue(2, ticket: UUID(), eligible: { false }) { writes.append(3); return true }
+    queue.enqueue(3, ticket: UUID(), eligible: { true }) { writes.append(4); return true }
+    queue.cancel(3)
+    await Task.yield()
+    #expect(writes == [2])
+  }
+
+  @Test @MainActor func sharedReadAndReplacement() async throws {
+    let flights = ReadFlights<String>()
+    var calls = 0
+    let first = Task { @MainActor in
+      try await flights.read("a", generation: "1") {
+        calls += 1
+        try await Task.sleep(for: .seconds(2))
+      }
+    }
+    while calls == 0 { await Task.yield() }
+    let second = Task { @MainActor in
+      try await flights.read("a", generation: "1") { calls += 1 }
+    }
+    await Task.yield()
+    try await flights.read("a", generation: "2") { calls += 1 }
+    await #expect(throws: CancellationError.self) { try await first.value }
+    await #expect(throws: CancellationError.self) { try await second.value }
+    #expect(calls == 2)
+  }
+}
+
+extension ConnectivityCoreTests {
+  @Test @MainActor func exhaustedBudgetWaitsForNextEdge() async {
+    let queue = ReadRecovery<Int>()
+    queue.setAvailable(true)
+    var count = 0
+    queue.enqueue(1, ticket: UUID(), waitForReconnect: true, eligible: { true }) { count += 1; return true }
+    queue.setAvailable(true)
+    await Task.yield()
+    #expect(count == 0)
+    queue.setAvailable(false)
+    queue.setAvailable(true)
+    await Task.yield()
+    #expect(count == 1)
+  }
+}

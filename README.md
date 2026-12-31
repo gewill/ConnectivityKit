@@ -1,15 +1,15 @@
 # ConnectivityKit
 
-面向 iOS 16+ 和 macOS 13+ 的 Swift 6 独立包。首版提供 `ConnectivityCore`，仅使用系统框架。它不发起连通性探测，不保存请求数据，也不提供弹窗、缓存或业务授权逻辑。
+面向 iOS 16+ 和 macOS 13+ 的 Swift 6 独立包。提供 `ConnectivityCore`，仅使用系统框架。它不发起连通性探测，不保存请求数据，也不提供弹窗、缓存或业务授权逻辑。
 
-## 安装 0.1.0
+## 安装 0.2.0
 
-在 Xcode 的 Package Dependencies 中添加 https://github.com/gewill/ConnectivityKit.git，选择 Exact Version 0.1.0，将 `ConnectivityCore` 加到应用目标。
+在 Xcode 的 Package Dependencies 中添加 https://github.com/gewill/ConnectivityKit.git，选择 Exact Version 0.2.0，将 `ConnectivityCore` 加到应用目标。
 
 在 Swift Package 的 `dependencies` 中添加以下依赖。
 
 ```swift
-.package(url: "https://github.com/gewill/ConnectivityKit.git", exact: "0.1.0")
+.package(url: "https://github.com/gewill/ConnectivityKit.git", exact: "0.2.0")
 ```
 
 在使用该库的目标中添加 `.product(name: "ConnectivityCore", package: "ConnectivityKit")`。使用 [MIT 许可](LICENSE)。
@@ -69,3 +69,9 @@ func download(_ url: URL) async throws -> Data {
 ## 验证
 
 运行 `swift test --filter ConnectivityCoreTests`。用例覆盖路径初态、接口与费用、错误分类、重试次数、过期任务、取消和并发合并。系统路径冒烟测试不要求公网可达。
+
+## 断网后的读取（0.2.0）
+
+在主线程为业务范围保留一个 `ReadRecovery<String>`。将前台状态和路径可用性合并后传入 `setAvailable`。断网读取失败时调用 `enqueue`，同一资源沿用同一个 UUID。默认已在线时立即尝试一次，短重试预算耗尽时传入 `waitForReconnect: true` 等待下一次恢复，返回 false 会等下一次恢复事件。传入的闭包应弱引用所有者，检查账户、资源与取消状态，成功或永久失败返回 true。手动刷新、切换账户或删除资源时调用 `cancel`。跨启动由应用保存待刷新标记，不保存认证信息。
+
+手动和自动读取可共享 `ReadFlights<String>.read(_:generation:operation:)`。相同资源及版本的并发调用共享结果。版本变化或显式取消会取消旧任务。发起者取消时会取消共享任务，其他等待者不会取消它。取消是协作式的，提交缓存前仍须检查取消和业务身份。仅用于幂等读取。
