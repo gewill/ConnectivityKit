@@ -1,0 +1,63 @@
+# ConnectivityKit
+
+面向 iOS 16+ 和 macOS 13+ 的 Swift 6 独立包。首版提供 `ConnectivityCore`，仅使用系统框架。它不发起连通性探测，不保存请求数据，也不提供弹窗、缓存或业务授权逻辑。
+
+## 本地接入
+
+在 Xcode 的 Package Dependencies 中选择 Add Local，选中此仓库根目录，将 `ConnectivityCore` 加到应用目标。ConnectUI 和 RSSman 的验证分支使用相对路径 `../ConnectivityKit`，三个仓库放在同一父目录。当前没有约定远端 URL 或版本标签。
+
+## 监听路径
+
+```swift
+import ConnectivityCore
+import Foundation
+
+@MainActor
+final class NetworkState {
+  private(set) var path = NetworkSnapshot(status: .unknown)
+  private var observation: PathObservation?
+
+  init() {
+    observation = PathObservation(onChange: { [weak self] snapshot in
+      DispatchQueue.main.async { [weak self] in
+        self?.path = snapshot
+      }
+    })
+  }
+}
+```
+
+持有观察对象期间，回调在私有串行队列执行。释放时取消监听，已排队的回调可能仍会执行。首次值是初态，相同值可能重复。需要原始路由信息时可改用 `init(onPath:)`。
+
+- `isAvailable` 表示系统当前有可用路径。目标服务的响应仍以实际请求为准。
+- `displayInterface` 仅供显示。混合路径的费用判断使用全部接口。
+- `allowsPrefetch` 是保守的流量条件。应用另行判断电量、用户偏好和刷新时机，用户主动读取不受该属性限制。
+
+## 恢复读取
+
+```swift
+import ConnectivityCore
+import Foundation
+
+@MainActor
+func download(_ url: URL) async throws -> Data {
+  let policy = ReadRetryPolicy(delaysNanoseconds: [500_000_000, 1_500_000_000])
+  let (data, response) = try await policy.read {
+    try await URLSession.shared.data(from: url)
+  }
+  guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+    throw URLError(.badServerResponse)
+  }
+  return data
+}
+```
+
+`read` 执行首次读取，再按延迟数组为指定的 `URLError` 补试。上例最多三次请求。取消、证书错误和 HTTP 响应不触发此策略。不要包裹支付、删除、上传、数据库写入等操作。解析、写缓存和检查会话归属放在成功读取之后。
+
+已有失败状态的页面使用 `retry(while:attempt:)` 或每个资源持有一个 `RecoveryCoordinator`，避免同一请求叠加重试。两者从第一次等待开始。业务层提供当前失败的 UUID 和有效性检查，手动重试或切换账户后使旧 UUID 失效。协调器合并并发的相同 UUID，新的 UUID 会阻止旧任务继续重试。已经发出的读取仍由调用方取消或忽略过期结果。返回 true 表示预算用尽且当前失败仍有效。
+
+重试 API 运行于 MainActor，适用于应用的异步读取协调。耗时解码或磁盘操作由调用方安排。SDK 特有的包装错误需要先解包，再检查 `URLError.isConnectivityFailure`。
+
+## 验证
+
+运行 `swift test --filter ConnectivityCoreTests`。用例覆盖路径初态、接口与费用、错误分类、重试次数、过期任务、取消和并发合并。系统路径冒烟测试不要求公网可达。
