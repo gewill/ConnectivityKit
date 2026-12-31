@@ -2,9 +2,17 @@
 
 面向 iOS 16+ 和 macOS 13+ 的 Swift 6 独立包。首版提供 `ConnectivityCore`，仅使用系统框架。它不发起连通性探测，不保存请求数据，也不提供弹窗、缓存或业务授权逻辑。
 
-## 本地接入
+## 安装 0.1.0
 
-在 Xcode 的 Package Dependencies 中选择 Add Local，选中此仓库根目录，将 `ConnectivityCore` 加到应用目标。ConnectUI 和 RSSman 的验证分支使用相对路径 `../ConnectivityKit`，三个仓库放在同一父目录。当前没有约定远端 URL 或版本标签。
+在 Xcode 的 Package Dependencies 中添加 https://github.com/gewill/ConnectivityKit.git，选择 Exact Version 0.1.0，将 `ConnectivityCore` 加到应用目标。
+
+在 Swift Package 的 `dependencies` 中添加以下依赖。
+
+```swift
+.package(url: "https://github.com/gewill/ConnectivityKit.git", exact: "0.1.0")
+```
+
+在使用该库的目标中添加 `.product(name: "ConnectivityCore", package: "ConnectivityKit")`。使用 [MIT 许可](LICENSE)。
 
 ## 监听路径
 
